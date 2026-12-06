@@ -63,12 +63,15 @@ One row: `Karachi Foods | 500`. `WHERE o.total > 100` removes order 12 (total 50
 
 - **Agent:** OpenCode with a free model instead of Claude Code in a Claude project, per the Quratulain Zero-Cost AI Workflow. Safeguards kept: `AGENTS.md` read at the start, permission prompts on, no commits or pushes by the AI, no keys pasted into the model.
 - **Check 7 is phrased for a Claude project.** Adapted meaning for this route: the agent works on this folder, reads `AGENTS.md`, proposes a plan before editing, asks before running commands, and never commits. Client testing will use the free plans of claude.ai and ChatGPT (confirm they can add a custom connector before Step 01).
+- **Free-plan connector check (done by hand, 2026-12-06).** Both clients added a public no-sign-in remote MCP server (`https://docs.mcp.cloudflare.com/mcp`) and ran a real tool call from it, so the menu existing is not the only thing I checked: **claude.ai (free) ✅** and **ChatGPT Plugins ✅**. The test connector was removed afterwards.
+  - Free claude.ai allows **one** custom connector, so the test one had to go — that slot belongs to Stockroom's own server from Step 01.
+  - Claude connects from **Anthropic's servers**, not from my machine, so the URL must be public HTTPS on port **443**. `http://localhost:8787` can never work in claude.ai; that is what the MCP Inspector is for locally.
 - **Nothing skipped yet.**
 
 ## Session log (newest first)
 
 ### 2026-12-06 — Node upgraded, GitHub Desktop installed, checks 3–7 done
-- **Done:** upgraded Node to v24.22.3 and npm to 11.19.1 (winget, verified in a new shell); installed GitHub Desktop 3.7.2 and added this folder as a local repo; answered checks 3 and 5 and confirmed 6; added the V2 `permissions` rules for check 7; updated this file.
+- **Done:** upgraded Node to v24.22.3 and npm to 11.19.1 (winget, verified in a new shell); installed GitHub Desktop 3.7.2 and added this folder as a local repo; answered checks 3 and 5 and confirmed 6; added the V2 `permissions` rules for check 7; confirmed by hand that both free clients can add a custom connector and run a tool from it; tagged `step-00-done`; wrote the reflection.
 - **Learned:** `WHERE` runs before `GROUP BY`, so a filtered-out customer vanishes instead of showing `0`; Zod validation runs before any network call, so a bad input never reaches `fetch`; a 404 is a response, not a missing connection.
 - **Failed / corrected:** my first answers to check 3 treated `2.5` as acceptable (it isn't — `.int()`) and called a 404 "no response" (it is a response).
 - **Next session starts here:** create the `step-00-done` tag and push in GitHub Desktop, then write the reflection, then start Step 01.
@@ -83,6 +86,6 @@ One row: `Karachi Foods | 500`. `WHERE o.total > 100` removes order 12 (total 50
 
 ## Reflection (write these yourself, in your own words)
 
-- **What I learned:**
-- **What was hard and how I got past it:**
-- **What I will learn next on my own:**
+- **What I learned:** A function can refuse before it does anything on the network. `checkStock({ sku: "A-1", quantity: 2.5 })` never reached `fetch`, because the schema's `.int()` rule rejected `2.5` first. I also learned that a 404 is still an answer from the server, not a missing connection, and that `WHERE` removes rows before `GROUP BY` groups them, which is why Lahore Traders disappeared instead of showing `0`.
+- **What was hard and how I got past it:** The hard part was reading code I hadn't written and not knowing which line actually decided the outcome. My first answers guessed at what the function "should" do instead of following it line by line, so I said `2.5` was fine and called a 404 "no response". Going through one check at a time, predicting the result and then being told exactly which line made me wrong, fixed it. Now my habit is to find the earliest line that can stop the function.
+- **What I will learn next on my own:** How a Cloudflare Worker serves an MCP server over HTTP: what actually arrives at `/mcp`, what comes back, and how a tool call travels through it. I want the MCP Inspector output to stop looking like a black box before I start Step 01.
