@@ -1,0 +1,8 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "learn-mcp-step-01",
+  "main": "src/index.ts",
+  // Cloudflare reads this date in UTC. Steps 01 to 24 each set it to the day they
+  // are created; a date in the future (a local date ahead of UTC) is rejected.
+  "compatibility_date": "2026-12-06"
+}
