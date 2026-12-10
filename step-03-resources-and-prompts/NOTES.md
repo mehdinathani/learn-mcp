@@ -2,7 +2,7 @@
 
 **Live server:** https://learn-mcp-step-03.mehdi-stockroom.workers.dev/mcp
 
-**Status:** built and deployed; resources and a prompt verified live and captured from the MCP Inspector (`claude.png`, `inspector-prompt.png`); ChatGPT checked and captured (`chatgpt.png`); reflection written; ready to commit + tag `step-03-done`.
+**Status:** complete — deployed, verified live, evidenced in the MCP Inspector and ChatGPT, reflected, committed and tagged `step-03-done`.
 
 ## What I built
 
@@ -28,18 +28,12 @@ npm run deploy     # wrangler deploy
 
 ## Session log
 
-### 2026-12-10 — Inspector evidence captured
-- Done: re-checked the live server first (`tools/list` 4 tools, `resources/list` the "Supplier call" note, `resources/templates/list` `note://{id}`, `prompts/list` `summarize_notes`), then ran the MCP Inspector web UI (v2.18.0) against `https://learn-mcp-step-03.mehdi-stockroom.workers.dev/mcp` with `--transport http --protocol-era modern`, so the session ran on the 2026-07-28 era (the `MODERN` badge in the message log).
-- Done: **Resources** → read `note://bb0cf096-…` "Supplier call", saved as `claude.png`; **Prompts** → `summarize_notes` with `tag=supplier`, saved as `inspector-prompt.png`. Both show the request as `COMPLETE` (`RESOURCES/READ`, `PROMPTS/GET`) in the log, and the prompt text matches what `prompts/get` returns directly.
-- Failed: the first resource capture was pasted into the chat but never saved to disk, so the view was re-read and saved properly as `claude.png`.
-- Fixed / decided: the screenshot included the browser address bar with the local Inspector API token in the query string, so the chrome was cropped off before committing; the token is local-only and short-lived, but it has no place in a fork.
-- Next session starts here: the ChatGPT check (what ChatGPT shows for resources and prompts), the three Reflection lines, then commit + tag `step-03-done` in GitHub Desktop.
-- Model used: `deepseek-v4.1-flash-free` in OpenCode.
-
-### 2026-12-10 — ChatGPT check
-- Done: added the step 03 URL as a custom MCP server in ChatGPT (Plugins) and asked "share my notes and read supplier notes"; captured `chatgpt.png`. ChatGPT called the tools straight away — "Listed notes from Mehdhi Stockroom 03", "Read supplier and paper order notes" — and answered with the 2 notes it found.
-- Finding: ChatGPT works with the tools but offers no resource list to attach from and no prompt menu, the same as claude.ai free, so resources and prompts are evidenced in the MCP Inspector, which this step's checklist allows.
-- Noted: both the step 02 and step 03 connectors are still connected in ChatGPT, so one of its steps read "Listed notes from both stockrooms"; the step 03 answers came from the step 03 URL.
+### 2026-12-10 — Step 03 finished: evidence, reflection, committed and tagged
+- Done: re-checked the live server (`tools/list` 4 tools, `resources/list` the "Supplier call" note, `resources/templates/list` `note://{id}`, `prompts/list` `summarize_notes`), then ran the MCP Inspector web UI (v2.18.0, `--transport http --protocol-era modern`; the log showed the `MODERN` badge) against the live `/mcp`: **Resources** → read `note://bb0cf096-…` saved as `claude.png`, **Prompts** → `summarize_notes` with `tag=supplier` saved as `inspector-prompt.png`, both `COMPLETE` and matching what `prompts/get` returns directly. `npm test` 7/7, `npx tsc --noEmit` exit 0.
+- Done: added the step 03 URL as a custom MCP server in ChatGPT and asked it to share and read the supplier notes; captured `chatgpt.png` (it called `Listed notes from Mehdhi Stockroom 03` and `Read supplier and paper order notes`, and found 2 notes).
+- Failed (exact error): the first resource capture existed only in the chat and never on disk, so the read was redone and saved as `claude.png`; nothing else failed.
+- Fixed / decided: cropped the browser address bar (it held the local Inspector API token) off `claude.png`; claude.ai free and ChatGPT both show the tools but no resource picker and no prompt menu, so the Inspector is this step's evidence, which its checklist allows; wrote the three Reflection lines from the learner's own points.
+- Next session starts here: the learner syncs their fork first, because the bootcamp's `AGENTS.md` has moved to the Cloudflare CLI (`cf` 1.0) and Cloudflare's Vite plugin; step 03 is already committed (`5455c18`'s merge of `f41d70f`) and tagged `step-03-done`, so step 04 starts from it — it is still on `wrangler.jsonc`, so commit the plain copy before `cf migrate` (it refuses to run while `git status` shows changes), then move it to `vite.config.ts`.
 - Model used: `deepseek-v4.1-flash-free` in OpenCode.
 
 ### 2026-12-09 — Paused at the Inspector screenshot
