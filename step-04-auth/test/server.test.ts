@@ -1,11 +1,20 @@
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
+import { env } from "cloudflare:workers";
+import authSchema from "../migrations/0001_auth.sql?raw";
 import worker from "../src/index";
+import { auth, mcpResource } from "../src/auth";
 
 /**
  * These tests talk to the Worker the way a real client does: JSON-RPC over the
  * same /mcp endpoint, with no initialize handshake (the 2026-07-28 spec made
- * remote MCP servers stateless). The reply arrives as Server-Sent Events.
+ * remote MCP servers stateless) and a real access token, because step 4 no
+ * longer serves anonymous callers.
+ *
+ * The token is signed by Better Auth's own JWT plugin (the `signJWT` endpoint),
+ * so the test exercises the same trusted issuer the server verifies against.
  */
+
+const PROTOCOL_VERSION = "2026-07-28";
 
 type JsonRpcReply = {
   result?: {
@@ -33,34 +42,114 @@ type JsonRpcReply = {
   error?: { code: number; message: string };
 };
 
-async function rpc(method: string, params: Record<string, unknown>, id = 1): Promise<JsonRpcReply> {
-  const request = new Request("https://stockroom.test/mcp", {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      accept: "application/json, text/event-stream",
-    },
-    body: JSON.stringify({ jsonrpc: "2.0", id, method, params }),
-  });
+let accessToken = "";
 
+async function fetchWorker(request: Request) {
   // workers-types expects the edge-only cf properties on a real request; a
   // request built inside a test cannot have them, so narrow it to what fetch takes.
-  const response = await worker.fetch(
+  return worker.fetch(
     request as unknown as Parameters<typeof worker.fetch>[0],
     {} as Env,
     {} as ExecutionContext,
   );
+}
+
+/**
+ * Signs up a person (which gives them a personal company) and returns an
+ * access token bound to that company, exactly as the OAuth flow would.
+ */
+async function signUpAndGetToken(): Promise<string> {
+  const signUp = await fetchWorker(
+    new Request("http://localhost:5173/api/auth/sign-up/email", {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: "http://localhost:5173" },
+      body: JSON.stringify({ email: "probe@test.test", password: "password123", name: "Probe" }),
+    }),
+  );
+  expect(signUp.status).toBe(200);
+
+  const { user } = (await signUp.json()) as { user: { id: string } };
+  const membership = await env.AUTH_DB.prepare(
+    "SELECT organizationId FROM member WHERE userId = ?1",
+  )
+    .bind(user.id)
+    .first();
+  expect(membership, "sign-up should attach a personal company").toBeTruthy();
+
+  const context = await auth.$context;
+  const { token } = await auth.api.signJWT({
+    body: {
+      payload: {
+        sub: user.id,
+        org: (membership as { organizationId: string }).organizationId,
+        azp: "vitest",
+        scope: "openid profile email",
+        iss: context.baseURL,
+        aud: mcpResource(),
+      },
+    },
+  });
+
+  return token;
+}
+
+beforeAll(async () => {
+  // The migrations are shipped to Cloudflare, not run automatically against a
+  // fresh local D1, so the test database needs the auth schema first.
+  await env.AUTH_DB.exec(authSchema);
+  accessToken = await signUpAndGetToken();
+});
+
+async function rpc(
+  method: string,
+  params: Record<string, unknown>,
+  id = 1,
+  name?: string,
+): Promise<JsonRpcReply> {
+  const headers: Record<string, string> = {
+    "content-type": "application/json",
+    accept: "application/json, text/event-stream",
+    authorization: `Bearer ${accessToken}`,
+    // The 2026-07-28 binding names the version and method in headers, and the
+    // envelope's version and capabilities in params, so a proxy can reject
+    // mismatched traffic before it reaches the server.
+    "mcp-protocol-version": PROTOCOL_VERSION,
+    "mcp-method": method,
+  };
+  if (name !== undefined) headers["mcp-name"] = name;
+
+  const request = new Request("https://stockroom.test/mcp", {
+    method: "POST",
+    headers,
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id,
+      method,
+      params: {
+        ...params,
+        _meta: {
+          "io.modelcontextprotocol/protocolVersion": PROTOCOL_VERSION,
+          "io.modelcontextprotocol/clientCapabilities": {},
+        },
+      },
+    }),
+  });
+
+  const response = await fetchWorker(request);
   expect(response.status).toBe(200);
 
   const body = await response.text();
+  // A single reply may arrive as JSON or as one Server-Sent Event.
+  if (body.trimStart().startsWith("{")) return JSON.parse(body) as JsonRpcReply;
+
   const dataLine = body.split("\n").find((line) => line.startsWith("data: "));
-  expect(dataLine, `no SSE data line in: ${body}`).toBeDefined();
+  expect(dataLine, `no JSON or SSE data line in: ${body}`).toBeDefined();
 
   return JSON.parse(dataLine!.slice("data: ".length)) as JsonRpcReply;
 }
 
 function callTool(name: string, args: Record<string, unknown>, id = 1) {
-  return rpc("tools/call", { name, arguments: args }, id);
+  return rpc("tools/call", { name, arguments: args }, id, name);
 }
 
 describe("learn-mcp-step-04 notes", () => {
@@ -147,7 +236,7 @@ describe("learn-mcp-step-04 notes", () => {
     expect(resource?.name).toBe("Bank details");
     expect(resource?.mimeType).toBe("text/plain");
 
-    const read = await rpc("resources/read", { uri: `note://${id}` });
+    const read = await rpc("resources/read", { uri: `note://${id}` }, 1, `note://${id}`);
     expect(read.result?.contents?.[0]?.text).toContain("PK00 0000 1111 2222");
     expect(read.result?.contents?.[0]?.uri).toBe(`note://${id}`);
   });
@@ -157,7 +246,7 @@ describe("learn-mcp-step-04 notes", () => {
     const id = created.result?.structuredContent?.id;
     await callTool("delete_note", { id });
 
-    const read = await rpc("resources/read", { uri: `note://${id}` });
+    const read = await rpc("resources/read", { uri: `note://${id}` }, 1, `note://${id}`);
 
     expect(read.error, "a missing resource should be a protocol error").toBeDefined();
     expect(JSON.stringify(read)).toContain(id);
@@ -174,7 +263,12 @@ describe("learn-mcp-step-04 notes", () => {
       expect.objectContaining({ name: "tag", required: false }),
     ]);
 
-    const filled = await rpc("prompts/get", { name: "summarize_notes", arguments: { tag: "Rana" } });
+    const filled = await rpc(
+      "prompts/get",
+      { name: "summarize_notes", arguments: { tag: "Rana" } },
+      1,
+      "summarize_notes",
+    );
     const text = filled.result?.messages?.map((message) => message.content.text).join("\n") ?? "";
     expect(text).toContain("Rana");
     expect(text).toContain("list_notes");
@@ -189,6 +283,7 @@ describe("learn-mcp-step-04 notes", () => {
       "create_note",
       "delete_note",
       "get_note",
+      "list_company_members",
       "list_notes",
     ]);
 

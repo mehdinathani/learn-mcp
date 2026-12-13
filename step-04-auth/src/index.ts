@@ -1,30 +1,31 @@
 import { McpServer, ResourceNotFoundError, ResourceTemplate } from "@modelcontextprotocol/server";
 import { createMcpHandler } from "agents/mcp/server";
+import { requireMcpAuth } from "@better-auth/mcp";
 import { env } from "cloudflare:workers";
 import { z } from "zod";
+import { auth, mcpResource } from "./auth";
+import { consentPage, signInPage } from "./pages";
+import { listCompanyMembers, resolveTenant, type Tenant } from "./orgs";
 
 /**
- * Stockroom's notes server (step 3).
+ * Stockroom's notes server, now signed in (step 4).
  *
- * Step 2 taught the tools. This step adds the other two primitives: every note
- * is also a resource at note://{id} (data the client or user attaches), and one
- * prompt (summarize_notes) is a message template the user picks from a menu.
+ * The notes are the same primitives as step 3. What is new is who may touch
+ * them: every request to /mcp must carry an access token, that token names the
+ * company the user signed in with, and every KV key is scoped to that company
+ * and user. A tool can never be told which company or user to act for, because
+ * no tool takes one as an argument.
  *
- * Same shape as step 1: the handler is created once at module level, and
- * createServer() builds a fresh McpServer for every request. The notes
- * themselves live in Workers KV (binding NOTES), because a later request may be
- * answered by a different copy of this Worker on another machine.
- *
- * The tools here are written to be *chosen* correctly, not just to work: the
- * name and the first sentence of each description use the words a user says,
- * the input schema rejects bad calls before they run, and every result comes
- * back as text (for the model to read) plus structured content (for the client
- * to render).
+ * Two boundaries keep that honest:
+ * - `requireMcpAuth` verifies the token (signature, issuer, audience, expiry)
+ *   before any MCP code runs, and hands us the verified claims.
+ * - `resolveTenant` re-reads the membership from D1 on every request, so a
+ *   person removed or demoted loses the right on their next call, not at their
+ *   next sign-in.
  */
 
 const SERVER_NAME = "learn-mcp-step-04";
 
-const NOTE_PREFIX = "note:";
 const MAX_TITLE_LENGTH = 100;
 const MAX_TEXT_LENGTH = 10_000;
 const MAX_LIST_LIMIT = 50;
@@ -62,24 +63,33 @@ function toolError(text: string) {
   return { isError: true as const, content: [{ type: "text" as const, text }] };
 }
 
-function noteKey(id: string) {
-  return `${NOTE_PREFIX}${id}`;
+/**
+ * KV keys start with the company and the user, so listing by prefix can only
+ * ever return that person's notes. The tenant comes from the verified token,
+ * never from a tool argument.
+ */
+function notePrefix(tenant: Tenant) {
+  return `org:${tenant.orgId}:user:${tenant.userId}:note:`;
 }
 
-async function readNote(id: string): Promise<Note | null> {
-  return env.NOTES.get<Note>(noteKey(id), "json");
+function noteKey(tenant: Tenant, id: string) {
+  return `${notePrefix(tenant)}${id}`;
+}
+
+async function readNote(tenant: Tenant, id: string): Promise<Note | null> {
+  return env.NOTES.get<Note>(noteKey(tenant, id), "json");
 }
 
 /**
- * Every note, newest first, cut to `limit`. Tools and resources both need this,
- * so it lives in one place: a list that disagreed with the resources would make
- * the model and the client see different notes.
+ * Every note this user can see, newest first, cut to `limit`. Tools and
+ * resources both need this, so it lives in one place: a list that disagreed
+ * with the resources would make the model and the client see different notes.
  */
-async function loadNotes(limit = MAX_LIST_LIMIT): Promise<Note[]> {
+async function loadNotes(tenant: Tenant, limit = MAX_LIST_LIMIT): Promise<Note[]> {
   // KV lists keys in lexicographic order and caps one page at 1,000 keys. At
   // notes size we can read the page and sort by time; a real table with many
   // rows moves to Postgres in step 5.
-  const listed = await env.NOTES.list({ prefix: NOTE_PREFIX, limit: MAX_LIST_LIMIT });
+  const listed = await env.NOTES.list({ prefix: notePrefix(tenant), limit: MAX_LIST_LIMIT });
   const notes: Note[] = [];
 
   for (const key of listed.keys) {
@@ -101,7 +111,7 @@ function notFound(id: string) {
   );
 }
 
-function createServer() {
+function createServer(tenant: Tenant) {
   const server = new McpServer({
     name: SERVER_NAME,
     version: "1.0.0",
@@ -112,7 +122,7 @@ function createServer() {
     {
       title: "List notes",
       description:
-        "List the notes saved for Stockroom, newest first, with each note's id and title. Use this when the user asks what notes there are, asks to see their notes, or needs the id of a note before reading or deleting it. Returns titles only: call get_note for a note's full text.",
+        "List this user's notes, newest first, with each note's id and title. Use this when the user asks what notes there are, asks to see their notes, or needs the id of a note before reading or deleting it. Returns titles only: call get_note for a note's full text.",
       inputSchema: z.object({
         limit: z
           .number()
@@ -129,7 +139,7 @@ function createServer() {
       annotations: { readOnlyHint: true },
     },
     async ({ limit }) => {
-      const newest = (await loadNotes(limit ?? 20)).map(({ id, title, updatedAt }) => ({
+      const newest = (await loadNotes(tenant, limit ?? 20)).map(({ id, title, updatedAt }) => ({
         id,
         title,
         updatedAt,
@@ -167,7 +177,7 @@ function createServer() {
       annotations: { readOnlyHint: true },
     },
     async ({ id }) => {
-      const note = await readNote(id);
+      const note = await readNote(tenant, id);
       if (!note) return notFound(id);
 
       return {
@@ -182,7 +192,7 @@ function createServer() {
     {
       title: "Create a note",
       description:
-        "Save a new note for Stockroom with a title and its text. Use this whenever the user asks to write something down, take a note, save a thought, remember something or add a reminder. Returns the new note's id.",
+        "Save a new note with a title and its text. Use this whenever the user asks to write something down, take a note, save a thought, remember something or add a reminder. Returns the new note's id.",
       inputSchema: z.object({
         title: z
           .string()
@@ -208,8 +218,7 @@ function createServer() {
         updatedAt: now,
       };
 
-      // JSON with an explicit expiry-free write: notes stay until deleted.
-      await env.NOTES.put(noteKey(note.id), JSON.stringify(note));
+      await env.NOTES.put(noteKey(tenant, note.id), JSON.stringify(note));
 
       // Tell any client holding an open subscriptions/listen stream that the
       // resource list changed. This reaches only streams open on *this*
@@ -240,10 +249,10 @@ function createServer() {
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
     },
     async ({ id }) => {
-      const note = await readNote(id);
+      const note = await readNote(tenant, id);
       if (!note) return notFound(id);
 
-      await env.NOTES.delete(noteKey(id));
+      await env.NOTES.delete(noteKey(tenant, id));
       handler.notify.resourcesChanged();
 
       return {
@@ -253,14 +262,58 @@ function createServer() {
     },
   );
 
+  // --- Admin-only tool ------------------------------------------------------
+  // The company comes from the token, so a member cannot ask about another one.
+  // A refusal here is an ordinary answer (the model can explain it), not a
+  // challenge: re-authorizing would not change the person's role.
+  server.registerTool(
+    "list_company_members",
+    {
+      title: "List company members",
+      description:
+        "List everyone in the signed-in user's company with their email and role. Use this when an admin asks who is in their company or who has which role. Only admins may call it; members get a clear refusal.",
+      inputSchema: z.object({}),
+      outputSchema: z.object({
+        members: z.array(
+          z.object({ userId: z.string(), email: z.string(), role: z.string() }),
+        ),
+        count: z.number().int(),
+      }),
+      annotations: { readOnlyHint: true },
+    },
+    async () => {
+      if (tenant.role !== "admin") {
+        return toolError(
+          "Only an admin of this company can list its members. Ask an admin to make you one, or use your own notes.",
+        );
+      }
+
+      const members = await listCompanyMembers(tenant.orgId);
+      return {
+        content: [
+          {
+            type: "text",
+            text:
+              members.length === 0
+                ? "This company has no members yet."
+                : `This company has ${members.length} member${members.length === 1 ? "" : "s"}:\n${members
+                    .map((m) => `- ${m.email} (${m.role})`)
+                    .join("\n")}`,
+          },
+        ],
+        structuredContent: { members, count: members.length },
+      };
+    },
+  );
+
   // --- Resources -----------------------------------------------------------
   // A resource is data at an address, chosen by the host app or the user, not
   // by the model: attaching a note to a chat is a resource read, while asking
   // the server for one is a tool call. Both exist here on purpose, because the
-  // two have different owners.
+  // two have different owners. The listing is scoped to the caller's notes.
   const noteTemplate = new ResourceTemplate("note://{id}", {
     list: async () => {
-      const notes = await loadNotes();
+      const notes = await loadNotes(tenant);
       return {
         resources: notes.map((note) => ({
           uri: `note://${note.id}`,
@@ -282,7 +335,7 @@ function createServer() {
     },
     async (uri, variables) => {
       const id = String(variables.id);
-      const note = await readNote(id);
+      const note = await readNote(tenant, id);
       if (!note) {
         // resources/read has no `isError` flag: an unreadable URI is a protocol
         // error the client can show as "this resource is gone", which is true.
@@ -305,7 +358,7 @@ function createServer() {
     {
       title: "Summarize Stockroom notes",
       description:
-        "Summarize the notes saved for Stockroom, newest first, optionally only those that mention a tag.",
+        "Summarize this user's notes, newest first, optionally only those that mention a tag.",
       argsSchema: z.object({
         tag: z
           .string()
@@ -339,10 +392,86 @@ function createServer() {
   return server;
 }
 
-const handler = createMcpHandler(createServer);
+/**
+ * One handler for the whole Worker. The factory runs once per request and gets
+ * that request's `authInfo`, where the route below stashed the tenant resolved
+ * from the verified token: no module-level state, so two signed-in people
+ * served by the same Worker copy can never see each other's notes.
+ */
+const handler = createMcpHandler(
+  (context) => {
+    const tenant = context?.authInfo?.extra as Tenant | undefined;
+    if (!tenant) {
+      // Unreachable through the route (requireMcpAuth runs first), and a plain
+      // error is right if it ever happens: there is no safe default tenant.
+      throw new Error("No tenant on this request.");
+    }
+    return createServer(tenant);
+  },
+  // Only the 2026-07-28 protocol: the server does not keep protocol sessions,
+  // so it rejects the older session-oriented traffic instead of half-serving it.
+  { legacy: "reject" },
+);
+
+const authorizeMcp = requireMcpAuth(
+  auth,
+  async (request, claims) => {
+    const userId = typeof claims.sub === "string" ? claims.sub : "";
+    const orgId = typeof claims.org === "string" ? claims.org : null;
+
+    const tenant = await resolveTenant(userId, orgId);
+    if (!tenant) {
+      // The token is valid but the membership is gone (removed, or demoted out
+      // of the company): a plain 403, never a scope challenge, because granting
+      // a scope would not restore the right.
+      return new Response(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          error: { code: -32003, message: "You are not a member of this company any more." },
+          id: null,
+        }),
+        { status: 403, headers: { "content-type": "application/json" } },
+      );
+    }
+
+    return handler.fetch(request, {
+      authInfo: {
+        token: request.headers.get("authorization") ?? "",
+        clientId: typeof claims.azp === "string" ? claims.azp : "",
+        scopes: typeof claims.scope === "string" ? claims.scope.split(" ") : [],
+        // The tenant travels with the request, not in a module variable.
+        extra: tenant,
+      },
+    });
+  },
+  { resource: mcpResource() },
+);
 
 export default {
-  fetch(request, env, ctx) {
-    return handler(request, env, ctx);
+  // The bindings arrive as `env`, but the module-level `env` from
+  // `cloudflare:workers` is what the auth code reads, so the parameters are
+  // only here to match `ExportedHandler` (the tests call fetch with all three).
+  async fetch(request: Request, _env: Env, _ctx: ExecutionContext): Promise<Response> {
+    const url = new URL(request.url);
+
+    // Better Auth serves sign-up, sign-in, the OAuth endpoints and the
+    // discovery documents. Forwarding /.well-known/* is what lets a client find
+    // the authorization server from the resource's own metadata.
+    if (url.pathname.startsWith("/api/auth/") || url.pathname.startsWith("/.well-known/")) {
+      return auth.handler(request);
+    }
+
+    if (url.pathname === "/sign-in") return signInPage();
+    if (url.pathname === "/consent") return consentPage(request);
+
+    if (url.pathname === "/mcp") {
+      // 2026-07-28 is request/response only: POST is the whole transport.
+      if (request.method !== "POST") {
+        return new Response("Method not allowed", { status: 405, headers: { allow: "POST" } });
+      }
+      return authorizeMcp(request);
+    }
+
+    return new Response("Not found", { status: 404 });
   },
 } satisfies ExportedHandler<Env>;

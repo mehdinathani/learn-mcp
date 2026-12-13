@@ -18,6 +18,11 @@ export default defineConfig({
 				id: "97da1ed1-c013-4c19-9347-fcebb983b531",
 				name: "learn-mcp-step-04-auth",
 			}),
+			// Set with `cf workers secrets update`, never in this file: the local
+			// values live in .dev.vars, which is git-ignored. Declaring them here
+			// only tells TypeScript (and cf) that the Worker expects them.
+			BETTER_AUTH_URL: bindings.secret(),
+			BETTER_AUTH_SECRET: bindings.secret(),
 		},
 	},
 });
