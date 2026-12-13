@@ -26,6 +26,20 @@ npm run deploy     # cf deploy
 
 ## Session log
 
+### 2026-12-13 — Defence recorded and uploaded unlisted
+- Done: rehearsed the defence from the cue card and recorded it in OBS with Display Capture and the microphone; created "Evening demo" during the take and listed it at the end, which is the KV lag working in our favour; uploaded it unlisted to YouTube at https://youtu.be/ESFlNXy7kbg and put that link in `## Done by hand or skipped`.
+- Failed (exact error): nothing failed.
+- Fixed / decided: the recording is under five minutes and unlisted, not private, so a grader can open it without signing in. The defence is done, so the tag is the only thing between this step and the form.
+- Next session starts here: in GitHub Desktop, tag commit `d17b593` as `step-04-done` and push, then submit the form with the fork URL, step 04 and the live `/mcp` URL.
+- Model used: `deepseek-v4.1-flash-free` in OpenCode.
+
+### 2026-12-13 — Clean ChatGPT screenshot, step 04 committed; step 05 prepared
+- Done: retook `chatgpt.png` after the 60-second KV wait (3 notes, "Defence demo" first, dated 13 Dec), replacing the stale one that showed the model unable to explain the missing note; committed and pushed `step-04: add Better Auth sign-in with companies and roles` (`d17b593`); synced the fork to upstream `923eb7d` (README only, no step files touched) and it is 5 commits behind upstream again, including the hackathon deadline moving to 17 January 2027; read step 05's README and its seven build prompts.
+- Failed (exact error): nothing failed. `curl.exe -i -X POST .../mcp` returned the expected 401 with `WWW-Authenticate`, and OBS recorded both windows with the microphone.
+- Fixed / decided: the defence video is deferred to the evening (learner unwell), so the tag waits; `step-04-done` must go on `d17b593`, not on the merge commit above it. Step 05's test database is still an open choice: a Neon test branch (recommended) or local Postgres.
+- Next session starts here: record the five-minute defence from `## Defence script`, upload it unlisted, paste the link into `NOTES.md`, then tag `d17b593` as `step-04-done`, push, and submit the form.
+- Model used: `deepseek-v4.1-flash-free` in OpenCode.
+
 ### 2026-12-13 — ChatGPT's missing sign-in and the "cached" note explained; defence script and Reflection written
 - Done: answered two confusions without changing code. (1) ChatGPT not asking for a sign-in is expected: every `POST /mcp` goes through `requireMcpAuth`, so no tool runs unsigned; ChatGPT had already consented on an earlier attempt and keeps the token per connector, while an unsigned call still gets a 401. (2) The note that "saved but did not show" was not a browser cache: Workers KV's `list()` lags a write by up to about a minute, the key was present in `cf kv keys list`, and the next `list_notes` returned it. Wrote `## Defence script` (timed, with what to show on screen) and filled Reflection lines 2 and 3 for the learner to reword into their own voice.
 - Failed (exact error): nothing failed; no code, schema or deploy changed this stretch.
@@ -112,7 +126,8 @@ If you are asked why ChatGPT showed no sign-in prompt: it had already consented 
 - Applied `migrations/0001_auth.sql` to the remote D1 and deployed with `cf deploy --secrets-file .env.deploy`; `.env.deploy` is git-ignored and holds `BETTER_AUTH_URL` and a generated `BETTER_AUTH_SECRET`.
 - Local values live in `.dev.vars` / `.env`, git-ignored; `.dev.vars.example` holds placeholders only and is safe to commit.
 - Connected `/mcp` in Claude and ChatGPT and saved `claude.png` and `chatgpt.png`.
-- Still done by the learner: the defence video and its link (script above), a clean `chatgpt.png`, the commit, the `step-04-done` tag and the submission form.
+- Project defence recorded in OBS and uploaded unlisted on YouTube: https://youtu.be/ESFlNXy7kbg (under five minutes; created "Evening demo" on camera and showed it in the list at the end).
+- Still done by the learner: the `step-04-done` tag on commit `d17b593`, and the submission form.
 
 ## Reflection
 
