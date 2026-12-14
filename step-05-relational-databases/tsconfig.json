@@ -1,0 +1,25 @@
+{
+  "compilerOptions": {
+    "target": "es2022",
+    "lib": ["es2022"],
+    "module": "esnext",
+    // "bundler" lets us import "agents/mcp/server" without file extensions.
+    "moduleResolution": "bundler",
+    "isolatedModules": true,
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    // The generated types declare the Worker globals (Env bindings, fetch types,
+    // ExportedHandler). Cloudflare writes them to .cloudflare/types with
+    // `cf workers types`, and the Vite plugin refreshes them during cf dev/build.
+    "types": ["node"]
+  },
+  "include": [
+    "src/**/*.ts",
+    "test/**/*.ts",
+    "vite.config.ts",
+    "vitest.config.ts",
+    "cloudflare.config.ts",
+    ".cloudflare/types/**/*.d.ts"
+  ]
+}

@@ -1,0 +1,16 @@
+# Copy this file to `.dev.vars` for `cf dev`, then fill in real values.
+# `.dev.vars` is git-ignored; this example holds placeholders only, so it is safe
+# to commit.
+
+# The server's own URL while running locally (`cf dev` serves this port).
+BETTER_AUTH_URL=http://localhost:5173
+
+# The key Better Auth signs sessions, OAuth queries and tokens with. Generate
+# your own, for example: openssl rand -base64 32
+BETTER_AUTH_SECRET=replace-with-a-generated-secret
+
+# Neon Postgres, the business database from this step on. Use the `step-05-dev`
+# branch while building; the deployed Worker gets the `step-05` branch. The value
+# holds a password, so it lives only in `.dev.vars` (git-ignored) and in a Worker
+# secret, never in this file or in git.
+DATABASE_URL=postgresql://user:password@host/dbname?sslmode=require
