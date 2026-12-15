@@ -168,23 +168,19 @@ export const BUSINESS_QUESTIONS = {
 
   dormant_customers: {
     title: "Customers who stopped ordering",
-    when: "the user asks who has not ordered recently, who has gone quiet, or which customers might need a call",
+    when: "the user asks who has not ordered recently, who has gone quiet, or which customers might need a call (measured against today's date)",
     params: "org,limit",
     sql: `
-      with latest as (
-        select max(ordered_on) as day from orders where org_id = $1
-      )
       select
         cu.name as customer,
         cu.city,
         max(o.ordered_on)::text as last_order,
-        (latest.day - max(o.ordered_on))::int as days_since_last_order
+        (current_date - max(o.ordered_on))::int as days_since_last_order
       from customers as cu
       join orders as o on o.org_id = cu.org_id and o.customer_id = cu.customer_id
-      cross join latest
       where cu.org_id = $1
-      group by cu.name, cu.city, latest.day
-      having (latest.day - max(o.ordered_on)) >= 90
+      group by cu.name, cu.city
+      having (current_date - max(o.ordered_on)) >= 90
       order by days_since_last_order desc, customer asc
       limit $2
     `,

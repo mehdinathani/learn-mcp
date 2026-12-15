@@ -9,12 +9,13 @@
  * than asserted.
  *
  * A year of sales is generated rather than pasted, so the file stays readable
- * and every database gets the same rows. The three anomaly rows at the end are
- * hand-written because they are the lesson:
+ * and every database gets the same rows. The rows at the end are hand-written
+ * because they are the lesson:
  * - one customer "moved", so their old city survives on older lines;
  * - one product cell holds two products, breaking first normal form;
  * - one customer exists only through a single order, so deleting that order
- *   deletes the customer too.
+ *   deletes the customer too;
+ * - one customer stopped buying in July, so "who has gone quiet" has an answer.
  */
 
 create schema if not exists staging;
@@ -47,7 +48,11 @@ insert into staging.flat_sales (
 )
 select
   format('ORD-%s', lpad(order_no::text, 4, '0')),
-  date '2026-01-01' + ((order_no - 1) % 360) * interval '1 day',
+  -- 144 orders across the last twelve months: 1 December 2025 to late November
+  -- 2026, roughly one every two and a half days. Fixed dates, not `now()`, so
+  -- every database gets the same rows; the window ends in the past, because a
+  -- sheet cannot hold orders that have not happened yet.
+  date '2025-12-01' + (((order_no - 1) * 359) / 144) * interval '1 day',
   customer.name,
   customer.email,
   customer.city,
@@ -80,11 +85,13 @@ join (
   on product.id = 1 + ((order_no * 7) % 8);
 
 -- An update anomaly: Rana Traders moved from Karachi to Hyderabad, but the
--- older rows were never touched, so the same customer now has two cities.
+-- older rows were never touched, so the same customer now has two cities. The
+-- two Hyderabad rows are dated at the end of the year on purpose: 2NF keeps the
+-- newest address, and the newest address is the correct one.
 insert into staging.flat_sales values
-  ('ORD-9001', '2026-02-14', 'Rana Traders', 'rana@ranatraders.pk', 'Hyderabad',
+  ('ORD-9001', '2026-11-24', 'Rana Traders', 'rana@ranatraders.pk', 'Hyderabad',
    'A4 paper ream', 'Paper', 4, 850.00),
-  ('ORD-9002', '2026-08-21', 'Rana Traders', 'rana@ranatraders.pk', 'Hyderabad',
+  ('ORD-9002', '2026-11-28', 'Rana Traders', 'rana@ranatraders.pk', 'Hyderabad',
    'Ink cartridge black', 'Ink', 2, 2400.00);
 
 -- A first-normal-form violation: two products in one cell, so the price and
@@ -98,3 +105,15 @@ insert into staging.flat_sales values
 insert into staging.flat_sales values
   ('ORD-9004', '2026-11-02', 'Metro Supplies', 'accounts@metrosupplies.pk', 'Quetta',
    'File folder pack', 'Storage', 6, 640.00);
+
+-- A customer who stopped buying: Harbour Supplies ordered three times, then
+-- nothing after July. Without rows like this the sheet would look like a
+-- business where every customer is still active, and the "who stopped ordering"
+-- question would have nothing to answer.
+insert into staging.flat_sales values
+  ('ORD-9005', '2026-02-11', 'Harbour Supplies', 'harbour@harboursupplies.pk', 'Gwadar',
+   'Shipping labels roll', 'Labels', 10, 450.00),
+  ('ORD-9006', '2026-04-15', 'Harbour Supplies', 'harbour@harboursupplies.pk', 'Gwadar',
+   'File folder pack', 'Storage', 5, 640.00),
+  ('ORD-9007', '2026-07-02', 'Harbour Supplies', 'harbour@harboursupplies.pk', 'Gwadar',
+   'A4 paper ream', 'Paper', 3, 850.00);

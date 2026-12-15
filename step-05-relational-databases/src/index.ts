@@ -104,14 +104,20 @@ function createServer(tenant: Tenant) {
 
         const text = tables
           .map((table) => {
-            const key = table.constraints.find((entry) => entry.kind === "primary key");
-            const columns = table.columns.map((column) => `${column.name} ${column.type}`).join(", ");
-            return [
-              `${table.schema}.${table.table}${key ? ` — ${key.definition}` : ""}`,
-              `  columns: ${columns}`,
-            ].join("\n");
+            const columns = table.columns
+              .map((column) => `${column.name} ${column.type}${column.nullable ? "" : " not null"}`)
+              .join(", ");
+            // Every constraint, not just the primary key: the foreign keys are
+            // what let the model explain how the tables relate, and a summary
+            // that hides them forces it to guess from column names.
+            const constraints =
+              table.constraints.length === 0
+                ? "  no constraints"
+                : table.constraints.map((entry) => `  - ${entry.definition}`).join("\n");
+
+            return [`${table.schema}.${table.table}`, `  columns: ${columns}`, constraints].join("\n");
           })
-          .join("\n");
+          .join("\n\n");
 
         return {
           content: [
@@ -119,7 +125,8 @@ function createServer(tenant: Tenant) {
               type: "text",
               text:
                 `${tables.length} tables:\n\n${text}\n\n` +
-                "`public` is the normalised design (third normal form). `staging` is the flat sheet the data arrived in.",
+                "`public` is the normalised design (third normal form). `staging` is the flat sheet the data arrived in. " +
+                "Every key and foreign key starts with `org_id`, so a join must match on the company as well as the id.",
             },
           ],
           structuredContent: { tables, count: tables.length },
