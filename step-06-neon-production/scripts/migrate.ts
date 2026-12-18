@@ -45,7 +45,9 @@ async function main(): Promise<void> {
     throw new Error(`No .sql files found in ${MIGRATIONS_DIR}.`);
   }
 
-  const client = new Client({ connectionString: url });
+  const client = new Client({
+    connectionString: url.replace(/sslmode=(require|prefer|verify-ca)\b/g, "sslmode=verify-full"),
+  });
   // A dropped connection must be reported, not thrown as an unhandled rejection.
   client.on("error", (error) => console.error("database error:", error.message));
 

@@ -16,9 +16,12 @@
  * twice would silently double the revenue. `--reset` deletes the company's rows
  * first and copies them again.
  *
- * Deleting is safe here because every delete is scoped to that one `org_id`, and
- * the deletes run in foreign-key order (items, then orders, then products,
- * categories and customers) inside a transaction that rolls back on any error.
+ * Since step 6 the tables force row-level security, and that applies to this
+ * script too: it reads the demo company and writes the real one, and no single
+ * setting can be both. So the script snapshots the demo rows into temporary
+ * tables (which carry no policies) while the setting names the demo company,
+ * then switches the setting to the real company and inserts from the snapshot.
+ * It is the same discipline a tool follows, in two steps instead of one.
  */
 
 import pg from "pg";
@@ -54,7 +57,9 @@ async function main(): Promise<void> {
 
   const reset = process.argv.includes("--reset");
 
-  const client = new Client({ connectionString: url });
+  const client = new Client({
+    connectionString: url.replace(/sslmode=(require|prefer|verify-ca)\b/g, "sslmode=verify-full"),
+  });
   // A dropped socket must be reported, not thrown as an unhandled rejection.
   client.on("error", (error) => console.error("database error:", error.message));
 
@@ -62,6 +67,11 @@ async function main(): Promise<void> {
 
   try {
     await client.query("begin");
+
+    const asCompany = (orgId: string) =>
+      client.query("select set_config('app.tenant_id', $1, true)", [orgId]);
+
+    await asCompany(org);
 
     const existing = await client.query<{ orders: string }>(
       "select count(*)::int as orders from orders where org_id = $1",
@@ -77,6 +87,36 @@ async function main(): Promise<void> {
       process.exitCode = 1;
       return;
     }
+
+    // Snapshot the demo company. The setting is a constant here, not user input.
+    await asCompany(DEMO_ORG);
+    await client.query(
+      `create temp table demo_customers on commit drop as
+         select * from customers where org_id = '${DEMO_ORG}'`,
+    );
+    await client.query(
+      `create temp table demo_categories on commit drop as
+         select * from categories where org_id = '${DEMO_ORG}'`,
+    );
+    await client.query(
+      `create temp table demo_products on commit drop as
+         select * from products where org_id = '${DEMO_ORG}'`,
+    );
+    await client.query(
+      `create temp table demo_orders on commit drop as
+         select * from orders where org_id = '${DEMO_ORG}'`,
+    );
+    await client.query(
+      `create temp table demo_order_items on commit drop as
+         select * from order_items where org_id = '${DEMO_ORG}'`,
+    );
+    await client.query(
+      `create temp table demo_flat on commit drop as
+         select * from staging.flat_sales where org_id = '${DEMO_ORG}'`,
+    );
+
+    // From here every statement acts as the real company.
+    await asCompany(org);
 
     // Foreign-key order: children first. Every statement names one org_id.
     await client.query("delete from staging.flat_sales where org_id = $1", [org]);
@@ -96,48 +136,44 @@ async function main(): Promise<void> {
        )
        select $1, order_id, order_date, customer_name, customer_email,
               customer_city, product_name, category, quantity, unit_price
-       from staging.flat_sales where org_id = $2`,
-      [org, DEMO_ORG],
+       from demo_flat`,
+      [org],
     );
 
     const customers = await client.query(
       `insert into customers (org_id, name, email, city)
-       select $1, name, email, city from customers where org_id = $2`,
-      [org, DEMO_ORG],
+       select $1, name, email, city from demo_customers`,
+      [org],
     );
 
     const categories = await client.query(
       `insert into categories (org_id, name)
-       select $1, name from categories where org_id = $2`,
-      [org, DEMO_ORG],
+       select $1, name from demo_categories`,
+      [org],
     );
 
     const products = await client.query(
       `insert into products (org_id, name, category_id, list_price)
        select $1, product.name, copy_category.category_id, product.list_price
-       from products as product
-       join categories as demo_category
-         on demo_category.org_id = product.org_id
-        and demo_category.category_id = product.category_id
+       from demo_products as product
+       join demo_categories as demo_category
+         on demo_category.category_id = product.category_id
        join categories as copy_category
          on copy_category.org_id = $1
-        and copy_category.name = demo_category.name
-       where product.org_id = $2`,
-      [org, DEMO_ORG],
+        and copy_category.name = demo_category.name`,
+      [org],
     );
 
     const orders = await client.query(
       `insert into orders (org_id, order_number, ordered_on, customer_id)
        select $1, demo_order.order_number, demo_order.ordered_on, copy_customer.customer_id
-       from orders as demo_order
-       join customers as demo_customer
-         on demo_customer.org_id = demo_order.org_id
-        and demo_customer.customer_id = demo_order.customer_id
+       from demo_orders as demo_order
+       join demo_customers as demo_customer
+         on demo_customer.customer_id = demo_order.customer_id
        join customers as copy_customer
          on copy_customer.org_id = $1
-        and copy_customer.email = demo_customer.email
-       where demo_order.org_id = $2`,
-      [org, DEMO_ORG],
+        and copy_customer.email = demo_customer.email`,
+      [org],
     );
 
     // unit_price comes from the sale, not from today's catalogue: the copy must
@@ -146,21 +182,18 @@ async function main(): Promise<void> {
       `insert into order_items (org_id, order_id, line_no, product_id, quantity, unit_price)
        select $1, copy_order.order_id, demo_item.line_no,
               copy_product.product_id, demo_item.quantity, demo_item.unit_price
-       from order_items as demo_item
-       join orders as demo_order
-         on demo_order.org_id = demo_item.org_id
-        and demo_order.order_id = demo_item.order_id
+       from demo_order_items as demo_item
+       join demo_orders as demo_order
+         on demo_order.order_id = demo_item.order_id
        join orders as copy_order
          on copy_order.org_id = $1
         and copy_order.order_number = demo_order.order_number
-       join products as demo_product
-         on demo_product.org_id = demo_item.org_id
-        and demo_product.product_id = demo_item.product_id
+       join demo_products as demo_product
+         on demo_product.product_id = demo_item.product_id
        join products as copy_product
          on copy_product.org_id = $1
-        and copy_product.name = demo_product.name
-       where demo_item.org_id = $2`,
-      [org, DEMO_ORG],
+        and copy_product.name = demo_product.name`,
+      [org],
     );
 
     await client.query("commit");

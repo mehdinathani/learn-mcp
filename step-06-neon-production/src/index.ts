@@ -5,8 +5,16 @@ import { z } from "zod";
 import { auth, mcpResource } from "./auth";
 import { consentPage, signInPage } from "./pages";
 import { listCompanyMembers, resolveTenant, type Tenant } from "./orgs";
-import { withDatabase } from "./db";
+import { forTenant } from "./db";
 import { describeSchema } from "./schema";
+import {
+  OrderInputError,
+  createOrder,
+  getSalesSummary,
+  isIsoDate,
+  listOrders,
+  type SalesSummaryGroup,
+} from "./orders";
 import {
   BUSINESS_QUESTIONS,
   COMPARISONS,
@@ -37,6 +45,16 @@ const SERVER_NAME = "learn-mcp-step-06";
 
 const MAX_LIMIT = 25;
 const MAX_MONTHS = 36;
+const MAX_ORDER_PAGE = 50;
+const MAX_ORDER_LINES = 50;
+const MAX_QUANTITY = 100_000;
+
+/** A YYYY-MM-DD date that is also a real calendar date. */
+const isoDateSchema = (label: string) =>
+  z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, `${label} must use YYYY-MM-DD.`)
+    .refine(isIsoDate, `${label} is not a real calendar date.`);
 
 /** A tool error the model can act on, rather than a crash it cannot read. */
 function toolError(text: string) {
@@ -48,7 +66,10 @@ function toolError(text: string) {
  * the person operating the server sees the real cause.
  */
 function databaseError(error: unknown) {
-  console.error("query failed:", (error as Error).message);
+  // Log the code, not the message: a constraint error can quote the failing
+  // row's values, and logs must not become a second copy of the data (19.10).
+  const code = (error as { code?: unknown }).code;
+  console.error("query failed:", typeof code === "string" ? code : (error as Error).name);
   return toolError(
     "The sales database did not answer. This is a problem on the server, not in the question: " +
       "tell the user the data is temporarily unavailable and suggest trying again shortly.",
@@ -100,7 +121,7 @@ function createServer(tenant: Tenant) {
     },
     async () => {
       try {
-        const tables = await withDatabase((db) => describeSchema(db));
+        const tables = await forTenant(tenant.orgId, (db) => describeSchema(db));
 
         const text = tables
           .map((table) => {
@@ -181,7 +202,7 @@ function createServer(tenant: Tenant) {
     },
     async ({ question, limit, months }) => {
       try {
-        const result = await withDatabase((db) =>
+        const result = await forTenant(tenant.orgId, (db) =>
           runQuestion(db, question, tenant.orgId, { limit, months }),
         );
 
@@ -244,7 +265,9 @@ function createServer(tenant: Tenant) {
     },
     async ({ question }) => {
       try {
-        const result = await withDatabase((db) => runComparison(db, question, tenant.orgId));
+        const result = await forTenant(tenant.orgId, (db) =>
+          runComparison(db, question, tenant.orgId),
+        );
 
         const differing = result.differences.filter((entry) => entry.delta !== null && entry.delta !== 0);
 
@@ -280,6 +303,290 @@ function createServer(tenant: Tenant) {
           },
         };
       } catch (error) {
+        return databaseError(error);
+      }
+    },
+  );
+
+  // --- Production data tools (step 6) --------------------------------------
+
+  server.registerTool(
+    "list_orders",
+    {
+      title: "List orders",
+      description:
+        "List this company's orders, newest first, one page at a time. Filter by an order date range " +
+        "(from and to, YYYY-MM-DD), a customer name (part of the name is enough) or a product name (orders " +
+        "that contain a matching product). The reply includes a short summary of the whole filtered set and, " +
+        "when more orders exist, a cursor to pass as `cursor` for the next page. Use this instead of asking " +
+        "for every order at once so the answer stays small.",
+      inputSchema: z.object({
+        from: isoDateSchema("from").optional().describe("Earliest order date to include, YYYY-MM-DD."),
+        to: isoDateSchema("to").optional().describe("Latest order date to include, YYYY-MM-DD."),
+        customer: z
+          .string()
+          .min(1)
+          .max(200)
+          .optional()
+          .describe("Part of a customer's name to match, case-insensitive."),
+        product: z
+          .string()
+          .min(1)
+          .max(200)
+          .optional()
+          .describe("Part of a product's name; returns orders that contain a matching product."),
+        limit: z
+          .number()
+          .int()
+          .min(1)
+          .max(MAX_ORDER_PAGE)
+          .default(10)
+          .describe(`Orders per page, 1 to ${MAX_ORDER_PAGE}.`),
+        cursor: z
+          .string()
+          .max(500)
+          .optional()
+          .describe("The nextCursor from a previous list_orders reply. Leave out for the first page."),
+      }),
+      outputSchema: z.object({
+        orders: z.array(
+          z.object({
+            orderNumber: z.string(),
+            orderedOn: z.string(),
+            customer: z.string(),
+            city: z.string(),
+            lines: z.number().int(),
+            total: z.number(),
+          }),
+        ),
+        summary: z.object({
+          orders: z.number().int().describe("Number of orders matching the filters, across all pages."),
+          revenue: z.number().describe("Total revenue of those orders."),
+        }),
+        page: z.object({
+          limit: z.number().int(),
+          returned: z.number().int(),
+          hasMore: z.boolean(),
+          nextCursor: z.string().nullable().describe("Pass this back as cursor for the next page."),
+        }),
+      }),
+      annotations: { readOnlyHint: true },
+    },
+    async ({ from, to, customer, product, limit, cursor }) => {
+      try {
+        const result = await forTenant(tenant.orgId, (db) =>
+          listOrders(
+            db,
+            tenant.orgId,
+            {
+              ...(from ? { from } : {}),
+              ...(to ? { to } : {}),
+              ...(customer ? { customer } : {}),
+              ...(product ? { product } : {}),
+            },
+            limit,
+            cursor ?? null,
+          ),
+        );
+
+        const columns = ["order", "date", "customer", "city", "lines", "total"];
+        const rows = result.orders.map((order) => ({
+          order: order.orderNumber,
+          date: order.orderedOn,
+          customer: order.customer,
+          city: order.city,
+          lines: order.lines,
+          total: order.total,
+        }));
+
+        const summaryLine =
+          `${result.summary.orders} order${result.summary.orders === 1 ? "" : "s"} match` +
+          (result.summary.orders === 0 ? "." : `, worth ${result.summary.revenue}.`) +
+          ` Showing ${result.page.returned} on this page.`;
+
+        const more = result.page.nextCursor
+          ? `\n\nMore orders exist. Call list_orders again with cursor \`${result.page.nextCursor}\` for the next page.`
+          : "";
+
+        return {
+          content: [{ type: "text", text: `${summaryLine}\n\n${renderRows(columns, rows)}${more}` }],
+          structuredContent: result,
+        };
+      } catch (error) {
+        if (error instanceof OrderInputError) return toolError(error.message);
+        return databaseError(error);
+      }
+    },
+  );
+
+  server.registerTool(
+    "get_sales_summary",
+    {
+      title: "Get a sales summary",
+      description:
+        "Summarise this company's sales by month, by product or by customer. Use this when the user asks for " +
+        "a compact overview rather than the raw rows: revenue per month, the top products, or the top " +
+        "customers. For deeper questions such as categories, cities or repeat customers, use " +
+        "answer_business_question.",
+      inputSchema: z.object({
+        groupBy: z
+          .enum(["month", "product", "customer"])
+          .describe(
+            "What to group by: `month` gives revenue per month, `product` gives units and revenue per product, `customer` gives orders and revenue per customer.",
+          ),
+        limit: z
+          .number()
+          .int()
+          .min(1)
+          .max(MAX_LIMIT)
+          .default(10)
+          .describe(`How many rows to return, 1 to ${MAX_LIMIT}.`),
+        months: z
+          .number()
+          .int()
+          .min(1)
+          .max(MAX_MONTHS)
+          .default(12)
+          .describe(`How many recent months to include when groupBy is month, 1 to ${MAX_MONTHS}. Ignored otherwise.`),
+      }),
+      outputSchema: z.object({
+        groupBy: z.enum(["month", "product", "customer"]),
+        title: z.string(),
+        columns: z.array(z.string()),
+        rows: z.array(rowSchema),
+        rowCount: z.number().int(),
+      }),
+      annotations: { readOnlyHint: true },
+    },
+    async ({ groupBy, limit, months }) => {
+      try {
+        const result = await forTenant(tenant.orgId, (db) =>
+          getSalesSummary(db, tenant.orgId, groupBy as SalesSummaryGroup, { limit, months }),
+        );
+
+        return {
+          content: [
+            {
+              type: "text",
+              text:
+                `${result.title} (${result.rowCount} row${result.rowCount === 1 ? "" : "s"}):\n\n` +
+                renderRows(result.columns, result.rows),
+            },
+          ],
+          structuredContent: result,
+        };
+      } catch (error) {
+        return databaseError(error);
+      }
+    },
+  );
+
+  server.registerTool(
+    "create_order",
+    {
+      title: "Create an order",
+      description:
+        "Create a new order for a customer of this company, with one or more product lines, in one " +
+        "transaction. Identify the customer and products by their exact names as they appear in the company's " +
+        "data. The price is copied from each product's current list price, never supplied by the caller. " +
+        "Use this only when the user clearly asks to place or record an order.",
+      inputSchema: z.object({
+        customer: z
+          .string()
+          .min(1)
+          .max(200)
+          .describe("The exact customer name in this company's records."),
+        orderNumber: z
+          .string()
+          .regex(
+            /^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/,
+            "orderNumber must be 1 to 40 characters: letters, digits, hyphens or underscores, starting with a letter or digit.",
+          )
+          .optional()
+          .describe("Optional order number. Leave out to generate a unique one."),
+        orderedOn: isoDateSchema("orderedOn")
+          .optional()
+          .describe("Optional order date, YYYY-MM-DD. Defaults to today."),
+        lines: z
+          .array(
+            z.object({
+              product: z
+                .string()
+                .min(1)
+                .max(200)
+                .describe("The exact product name in this company's catalogue."),
+              quantity: z
+                .number()
+                .int()
+                .min(1)
+                .max(MAX_QUANTITY)
+                .describe(`Units to order, 1 to ${MAX_QUANTITY}.`),
+            }),
+          )
+          .min(1)
+          .max(MAX_ORDER_LINES)
+          .describe(`One to ${MAX_ORDER_LINES} product lines. Each product may appear at most once.`),
+      }),
+      outputSchema: z.object({
+        orderNumber: z.string(),
+        orderedOn: z.string(),
+        customer: z.string(),
+        city: z.string(),
+        lines: z.array(
+          z.object({
+            lineNo: z.number().int(),
+            product: z.string(),
+            quantity: z.number().int(),
+            unitPrice: z.number(),
+            lineTotal: z.number(),
+          }),
+        ),
+        total: z.number(),
+      }),
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+        openWorldHint: false,
+      },
+    },
+    async ({ customer, orderNumber, orderedOn, lines }) => {
+      try {
+        const created = await forTenant(tenant.orgId, (db) =>
+          createOrder(db, tenant.orgId, {
+            customer,
+            ...(orderNumber ? { orderNumber } : {}),
+            ...(orderedOn ? { orderedOn } : {}),
+            lines,
+          }),
+        );
+
+        const lineText = created.lines
+          .map(
+            (line) =>
+              `- ${line.lineNo}. ${line.product} × ${line.quantity} at ${line.unitPrice} = ${line.lineTotal}`,
+          )
+          .join("\n");
+
+        return {
+          content: [
+            {
+              type: "text",
+              text:
+                `Created order ${created.orderNumber} for ${created.customer} (${created.city}) on ${created.orderedOn}:\n\n` +
+                `${lineText}\n\nTotal: ${created.total}`,
+            },
+          ],
+          structuredContent: created,
+        };
+      } catch (error) {
+        if (error instanceof OrderInputError) return toolError(error.message);
+        if ((error as { code?: string }).code === "23505") {
+          return toolError(
+            "An order with that order number already exists in this company. Leave orderNumber out to " +
+              "generate a new one, or choose a different number.",
+          );
+        }
         return databaseError(error);
       }
     },

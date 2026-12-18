@@ -10,7 +10,8 @@
     "typecheck": "cf workers types && tsc --noEmit",
     "test": "vitest run",
     "db:migrate": "node --env-file=.dev.vars scripts/migrate.ts",
-    "db:seed": "node --env-file=.dev.vars scripts/seed.ts"
+    "db:seed": "node --env-file=.dev.vars scripts/seed.ts",
+    "db:connector-password": "node --env-file=.dev.vars scripts/set-connector-password.ts"
   },
   "dependencies": {
     "@better-auth/cimd": "^1.7.30",

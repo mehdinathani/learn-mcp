@@ -3,7 +3,7 @@ import { env } from "cloudflare:workers";
 import authSchema from "../migrations/0001_auth.sql?raw";
 import worker from "../src/index";
 import { auth, mcpResource } from "../src/auth";
-import { withDatabase } from "../src/db";
+import { forTenant } from "../src/db";
 
 /**
  * These tests talk to the Worker the way a real client does: JSON-RPC over the
@@ -154,44 +154,39 @@ async function signUpAndGetToken(email: string, name: string): Promise<Account> 
 
 /** One customer, one category, one product, one order and one line, for one company. */
 async function seedCompany(account: Account, company: Company): Promise<void> {
-  await withDatabase(async (db) => {
-    await db.query("begin");
-    try {
-      const customer = await db.query<{ customer_id: string }>(
-        `insert into customers (org_id, name, email, city)
-         values ($1, $2, $3, $4) returning customer_id`,
-        [account.orgId, company.customer, company.email, company.city],
-      );
-      const category = await db.query<{ category_id: string }>(
-        `insert into categories (org_id, name) values ($1, $2) returning category_id`,
-        [account.orgId, company.category],
-      );
-      const product = await db.query<{ product_id: string }>(
-        `insert into products (org_id, name, category_id, list_price)
-         values ($1, $2, $3, $4) returning product_id`,
-        [account.orgId, company.product, category.rows[0]!.category_id, company.price],
-      );
-      const order = await db.query<{ order_id: string }>(
-        `insert into orders (org_id, order_number, ordered_on, customer_id)
-         values ($1, $2, $3, $4) returning order_id`,
-        [account.orgId, company.orderNumber, company.orderedOn, customer.rows[0]!.customer_id],
-      );
-      await db.query(
-        `insert into order_items (org_id, order_id, line_no, product_id, quantity, unit_price)
-         values ($1, $2, 1, $3, $4, $5)`,
-        [account.orgId, order.rows[0]!.order_id, product.rows[0]!.product_id, company.quantity, company.price],
-      );
-      await db.query("commit");
-    } catch (error) {
-      await db.query("rollback").catch(() => {});
-      throw error;
-    }
+  // forTenant opens the transaction and sets the company, so every insert below
+  // passes the forced row-level policies exactly as a tool's write would.
+  await forTenant(account.orgId, async (db) => {
+    const customer = await db.query<{ customer_id: string }>(
+      `insert into customers (org_id, name, email, city)
+       values ($1, $2, $3, $4) returning customer_id`,
+      [account.orgId, company.customer, company.email, company.city],
+    );
+    const category = await db.query<{ category_id: string }>(
+      `insert into categories (org_id, name) values ($1, $2) returning category_id`,
+      [account.orgId, company.category],
+    );
+    const product = await db.query<{ product_id: string }>(
+      `insert into products (org_id, name, category_id, list_price)
+       values ($1, $2, $3, $4) returning product_id`,
+      [account.orgId, company.product, category.rows[0]!.category_id, company.price],
+    );
+    const order = await db.query<{ order_id: string }>(
+      `insert into orders (org_id, order_number, ordered_on, customer_id)
+       values ($1, $2, $3, $4) returning order_id`,
+      [account.orgId, company.orderNumber, company.orderedOn, customer.rows[0]!.customer_id],
+    );
+    await db.query(
+      `insert into order_items (org_id, order_id, line_no, product_id, quantity, unit_price)
+       values ($1, $2, 1, $3, $4, $5)`,
+      [account.orgId, order.rows[0]!.order_id, product.rows[0]!.product_id, company.quantity, company.price],
+    );
   });
 }
 
 /** Adds rows to the flat sheet, including the three anomalies the step plants. */
 async function seedFlatSheet(account: Account): Promise<void> {
-  await withDatabase(async (db) => {
+  await forTenant(account.orgId, async (db) => {
     const rows: [string, string, string, string, string, string, number, number][] = [
       // The same sale as the normalised fixture, so the two designs agree on it.
       ["ORD-ALPHA-1", "2026-01-15", "Alpha Only Traders", "alpha@alpha-only.test", "Karachi", "Alpha Widget", 2, 100],
@@ -215,7 +210,7 @@ async function seedFlatSheet(account: Account): Promise<void> {
 
 /** Leaves the dev branch exactly as it was found. */
 async function removeCompany(orgId: string): Promise<void> {
-  await withDatabase(async (db) => {
+  await forTenant(orgId, async (db) => {
     for (const table of [
       "staging.flat_sales",
       "order_items",
@@ -417,15 +412,24 @@ describe("learn-mcp-step-06 sales data", () => {
     expect(tools.map((tool) => tool.name).sort()).toEqual([
       "answer_business_question",
       "compare_designs",
+      "create_order",
       "describe_schema",
+      "get_sales_summary",
       "list_company_members",
+      "list_orders",
     ]);
 
     for (const tool of tools) {
       // A description is a prompt: an empty one means the model has to guess.
       expect(tool.description, `${tool.name} has no description`).toBeTruthy();
-      // Every tool in this step only reads. Nothing here can change a row.
-      expect(tool.annotations?.readOnlyHint, `${tool.name} should be read-only`).toBe(true);
+      // Every tool except the one write is read-only, and the write tool must
+      // not claim to be destructive.
+      if (tool.name === "create_order") {
+        expect(tool.annotations?.readOnlyHint).toBe(false);
+        expect(tool.annotations?.destructiveHint).toBe(false);
+      } else {
+        expect(tool.annotations?.readOnlyHint, `${tool.name} should be read-only`).toBe(true);
+      }
     }
 
     // The ten questions are listed in the schema, so the model chooses instead
@@ -453,5 +457,151 @@ describe("learn-mcp-step-06 sales data", () => {
     );
 
     expect(anonymous.status).toBe(401);
+  });
+
+  it("creates an order from exact names, copying the catalogue price", async () => {
+    const reply = await callTool("create_order", {
+      customer: ALPHA.customer,
+      orderNumber: "ORD-ALPHA-2",
+      orderedOn: "2026-03-15",
+      lines: [{ product: ALPHA.product, quantity: 2 }],
+    });
+    expect(reply.result?.isError).toBeFalsy();
+
+    const created = reply.result?.structuredContent as unknown as {
+      orderNumber: string;
+      orderedOn: string;
+      customer: string;
+      lines: { lineNo: number; product: string; quantity: number; unitPrice: number; lineTotal: number }[];
+      total: number;
+    };
+    expect(created.orderNumber).toBe("ORD-ALPHA-2");
+    expect(created.orderedOn).toBe("2026-03-15");
+    expect(created.customer).toBe(ALPHA.customer);
+    expect(created.lines[0]?.unitPrice).toBe(ALPHA.price);
+    expect(created.total).toBe(2 * ALPHA.price);
+  });
+
+  it("refuses invalid or foreign input with the same recoverable 'not found' message", async () => {
+    const before = (
+      await callTool("list_orders", { customer: ALPHA.customer }, alpha.token)
+    ).result?.structuredContent as unknown as { summary: { orders: number } };
+
+    const foreign = await callTool("create_order", {
+      customer: BETA.customer,
+      lines: [{ product: ALPHA.product, quantity: 1 }],
+    });
+    expect(foreign.result?.isError).toBe(true);
+    expect(foreign.result?.content?.[0]?.text).toContain('Customer "Beta Only Traders" was not found');
+
+    const missing = await callTool("create_order", {
+      customer: "Nobody At All",
+      lines: [{ product: ALPHA.product, quantity: 1 }],
+    });
+    expect(missing.result?.isError).toBe(true);
+    // Same wording except for the name the caller gave: existence is not
+    // revealed to a company that does not own the row.
+    expect(missing.result?.content?.[0]?.text?.replace("Nobody At All", BETA.customer)).toBe(
+      foreign.result?.content?.[0]?.text,
+    );
+
+    const duplicate = await callTool("create_order", {
+      customer: ALPHA.customer,
+      lines: [
+        { product: ALPHA.product, quantity: 1 },
+        { product: ALPHA.product, quantity: 2 },
+      ],
+    });
+    expect(duplicate.result?.isError).toBe(true);
+    expect(duplicate.result?.content?.[0]?.text).toContain("appears more than once");
+
+    const invalidQuantity = await callTool("create_order", {
+      customer: ALPHA.customer,
+      lines: [{ product: ALPHA.product, quantity: 0 }],
+    });
+    expect(invalidQuantity.result?.isError === true || invalidQuantity.error !== undefined).toBe(true);
+
+    const after = (
+      await callTool("list_orders", { customer: ALPHA.customer }, alpha.token)
+    ).result?.structuredContent as unknown as { summary: { orders: number } };
+    expect(after.summary.orders).toBe(before.summary.orders);
+  });
+
+  it("pages through orders with a cursor and returns a summary of the filtered set", async () => {
+    const second = await callTool("create_order", {
+      customer: ALPHA.customer,
+      orderNumber: "ORD-ALPHA-3",
+      orderedOn: "2026-04-01",
+      lines: [{ product: ALPHA.product, quantity: 1 }],
+    });
+    expect(second.result?.isError).toBeFalsy();
+
+    type Page = {
+      orders: { orderNumber: string; orderedOn: string; customer: string; total: number }[];
+      summary: { orders: number; revenue: number };
+      page: { returned: number; hasMore: boolean; nextCursor: string | null };
+    };
+
+    const first = (
+      await callTool("list_orders", { customer: ALPHA.customer, limit: 2 }, alpha.token)
+    ).result?.structuredContent as unknown as Page;
+
+    expect(first.orders.map((order) => order.orderNumber)).toEqual(["ORD-ALPHA-3", "ORD-ALPHA-2"]);
+    expect(first.page.hasMore).toBe(true);
+    expect(first.page.nextCursor).toBeTruthy();
+    expect(first.summary.orders).toBe(3);
+    expect(first.summary.revenue).toBe(2 * ALPHA.price + 2 * ALPHA.price + ALPHA.price);
+
+    const secondPage = (
+      await callTool(
+        "list_orders",
+        { customer: ALPHA.customer, limit: 2, cursor: first.page.nextCursor },
+        alpha.token,
+      )
+    ).result?.structuredContent as unknown as Page;
+
+    expect(secondPage.orders.map((order) => order.orderNumber)).toEqual(["ORD-ALPHA-1"]);
+    expect(secondPage.page.hasMore).toBe(false);
+    expect(secondPage.page.nextCursor).toBeNull();
+    // The summary is the filtered set, not the page.
+    expect(secondPage.summary.orders).toBe(3);
+
+    // Beta's orders never appear in Alpha's list, and filters narrow the set.
+    const betaPage = (
+      await callTool("list_orders", { limit: 10 }, beta.token)
+    ).result?.structuredContent as unknown as Page;
+    expect(betaPage.orders.map((order) => order.orderNumber)).toEqual([BETA.orderNumber]);
+    expect(JSON.stringify(betaPage)).not.toContain(ALPHA.customer);
+
+    const productFilter = (
+      await callTool("list_orders", { product: "Beta Widget" }, alpha.token)
+    ).result?.structuredContent as unknown as Page;
+    expect(productFilter.orders).toEqual([]);
+    expect(productFilter.summary.orders).toBe(0);
+
+    const badCursor = await callTool("list_orders", { cursor: "not-a-cursor" }, alpha.token);
+    expect(badCursor.result?.isError).toBe(true);
+    expect(badCursor.result?.content?.[0]?.text).toContain("cursor");
+  });
+
+  it("summarises sales by month, product or customer for this company only", async () => {
+    type Summary = { groupBy: string; title: string; rows: Record<string, unknown>[]; rowCount: number };
+
+    const byCustomer = (
+      await callTool("get_sales_summary", { groupBy: "customer", limit: 5 }, alpha.token)
+    ).result?.structuredContent as unknown as Summary;
+    expect(byCustomer.groupBy).toBe("customer");
+    expect(byCustomer.rows.map((row) => row.customer)).toEqual([ALPHA.customer]);
+    expect(JSON.stringify(byCustomer)).not.toContain(BETA.customer);
+
+    const byMonth = (
+      await callTool("get_sales_summary", { groupBy: "month", limit: 12 }, alpha.token)
+    ).result?.structuredContent as unknown as Summary;
+    expect(byMonth.rows.map((row) => row.month)).toEqual(["2026-04", "2026-03", "2026-01"]);
+
+    const byProduct = (
+      await callTool("get_sales_summary", { groupBy: "product", limit: 5 }, beta.token)
+    ).result?.structuredContent as unknown as Summary;
+    expect(byProduct.rows.map((row) => row.product)).toEqual([BETA.product]);
   });
 });

@@ -14,3 +14,8 @@ BETTER_AUTH_SECRET=replace-with-a-generated-secret
 # holds a password, so it lives only in `.dev.vars` (git-ignored) and in a Worker
 # secret, never in this file or in git.
 DATABASE_URL=postgresql://user:password@host/dbname?sslmode=require
+
+# The password of the least-privilege connector role the Worker uses in
+# production (created by migration 0006). `npm run db:connector-password` copies
+# it into Postgres, and only the Hyperdrive config needs it. Keep it out of git.
+CONNECTOR_DB_PASSWORD=replace-with-a-generated-password
