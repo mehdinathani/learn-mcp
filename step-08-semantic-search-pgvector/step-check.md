@@ -4,17 +4,10 @@ Made by the work-checker skill (scripts/check.py). No AI: the same files always 
 
 **Read:** `step-08-semantic-search-pgvector\README.md` (its Submission checklist); the files in `step-08-semantic-search-pgvector`; git (tracked files, tags, changes); `npm run typecheck`, `npm test` and the architecture check; the live /mcp URL, called without signing in
 
-## Exceptions to look into (16)
+## Exceptions to look into (9)
 
-- [ ] Files the step asks for: `claude.png` is missing
-- [ ] Files the step asks for: `chatgpt.png` is missing
-- [ ] NOTES.md: no `Hours:` line with numbers (layout in docs/notes-template.md)
 - [ ] NOTES.md: no `Practice:` line: step 22's scorer reads it (not graded)
 - [ ] NOTES.md: no YouTube, Loom, Google Drive or Vimeo link: this step ends a milestone and needs its defence
-- [ ] NOTES.md: the reflection line on what you learned is missing or empty
-- [ ] NOTES.md: the reflection line on what was hard and how you got past it is missing or empty
-- [ ] NOTES.md: the reflection line on what you will learn next on your own is missing or empty
-- [ ] Git: no package-lock.json committed: pin versions
 - [ ] Secrets: looks like a Postgres connection string with a password: if it is real and was ever committed, rotate it, then remove it
 - [ ] Secrets: looks like a Postgres connection string with a password: if it is real and was ever committed, rotate it, then remove it
 - [ ] Secrets: looks like a secret assigned in code or config: if it is real and was ever committed, rotate it, then remove it
@@ -33,8 +26,8 @@ Made by the work-checker skill (scripts/check.py). No AI: the same files always 
 | `cloudflare.config.ts` | yes |
 | `tsconfig.json` | yes |
 | `NOTES.md` | yes |
-| `claude.png` | **no**: `claude.png` is missing |
-| `chatgpt.png` | **no**: `chatgpt.png` is missing |
+| `claude.png` | yes |
+| `chatgpt.png` | yes |
 | `.dev.vars.example` | yes |
 | `evals/retrieval.json` | yes |
 
@@ -45,12 +38,12 @@ Made by the work-checker skill (scripts/check.py). No AI: the same files always 
 | NOTES.md starts with the live /mcp URL | yes |
 | The URL is this step's Worker | yes |
 | A Route line (one route kept) | yes |
-| An Hours line with your hours | **no**: no `Hours:` line with numbers (layout in docs/notes-template.md) |
+| An Hours line with your hours | yes |
 | Practice answers line (`Practice: 1 B, 2 D, …`) | **no**: no `Practice:` line: step 22's scorer reads it (not graded) |
 | A defence video link | **no**: no YouTube, Loom, Google Drive or Vimeo link: this step ends a milestone and needs its defence |
-| Reflection: what you learned | **no**: the reflection line on what you learned is missing or empty |
-| Reflection: what was hard and how you got past it | **no**: the reflection line on what was hard and how you got past it is missing or empty |
-| Reflection: what you will learn next on your own | **no**: the reflection line on what you will learn next on your own is missing or empty |
+| Reflection: what you learned | yes |
+| Reflection: what was hard and how you got past it | yes |
+| Reflection: what you will learn next on your own | yes |
 
 **Git**
 
@@ -62,17 +55,17 @@ Made by the work-checker skill (scripts/check.py). No AI: the same files always 
 | `.wrangler/` is not committed | yes |
 | `.cloudflare/` is not committed | yes |
 | `dist/` (build output) is not committed | yes |
-| A lockfile is committed | **no**: no package-lock.json committed: pin versions |
+| A lockfile is committed | yes |
 | Tag step-08-done | not checked: not tagged yet: tag the commit in GitHub Desktop once the step is finished |
-| Everything is committed | not checked: 18 changed or new file(s) not committed yet (review them in GitHub Desktop) |
+| Everything is committed | not checked: 2 changed or new file(s) not committed yet (review them in GitHub Desktop) |
 
 **Secrets**
 
 | Check | Result |
 | --- | --- |
-| `step-08-semantic-search-pgvector\.dev.vars` line 4 | **no**: looks like a Postgres connection string with a password: if it is real and was ever committed, rotate it, then remove it |
-| `step-08-semantic-search-pgvector\.dev.vars` line 6 | **no**: looks like a Postgres connection string with a password: if it is real and was ever committed, rotate it, then remove it |
-| `step-08-semantic-search-pgvector\.dev.vars` line 3 | **no**: looks like a secret assigned in code or config: if it is real and was ever committed, rotate it, then remove it |
+| `step-08-semantic-search-pgvector\.dev.vars` line 3 | **no**: looks like a Postgres connection string with a password: if it is real and was ever committed, rotate it, then remove it |
+| `step-08-semantic-search-pgvector\.dev.vars` line 5 | **no**: looks like a Postgres connection string with a password: if it is real and was ever committed, rotate it, then remove it |
+| `step-08-semantic-search-pgvector\.dev.vars` line 2 | **no**: looks like a secret assigned in code or config: if it is real and was ever committed, rotate it, then remove it |
 | `step-08-semantic-search-pgvector\.env.hyperdrive` line 1 | **no**: looks like a Postgres connection string with a password: if it is real and was ever committed, rotate it, then remove it |
 | `step-08-semantic-search-pgvector\.env.hyperdrive.enterprise` line 1 | **no**: looks like a Postgres connection string with a password: if it is real and was ever committed, rotate it, then remove it |
 
@@ -110,7 +103,7 @@ Made by the work-checker skill (scripts/check.py). No AI: the same files always 
 | --- | --- |
 | `npm run typecheck` passes | yes |
 | `npm test` passes | yes |
-| `test` summary | yes: Test Files  9 passed (9) / Tests  65 passed (65) / Duration  50.94s (tests 56%, transform 23%, import 20%, worker 1%) |
+| `test` summary | yes: Test Files  9 passed (9) / Tests  65 passed (65) / Duration  36.99s (transform 39%, import 31%, tests 29%, worker 1%) |
 
 **The live server (--live)**
 
@@ -130,4 +123,4 @@ Made by the work-checker skill (scripts/check.py). No AI: the same files always 
 | `step-08-semantic-search-pgvector\step-check.md` is unedited | yes |
 
 
-Seal (lets `stepcheck` confirm this report is unedited): 56c5089ee56e7e6b
+Seal (lets `stepcheck` confirm this report is unedited): 0661290eb5b6b64f

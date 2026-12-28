@@ -42,9 +42,10 @@ policies and product descriptions.
 - **Question set for words vs. meaning:** `evals/product-codes.json` and
   `scripts/compare-product-search.ts` compare meaning search with Postgres
   full-text search for three product-code questions. Result recorded below.
-- **CI:** `.github/workflows/step-08-retrieval.yml` (untracked) starts a
-  throwaway pgvector Postgres, applies migrations, embeds with the test model,
-  and runs the retrieval eval. Not committed or run in GitHub Actions yet.
+- **CI:** `.github/workflows/step-08-retrieval.yml` starts a throwaway pgvector
+  Postgres, applies migrations, embeds with the test model, and runs the
+  retrieval eval. Committed and pushed; green on GitHub Actions (run
+  `52219454785`, commit `99db8e8`).
 
 ### How to run and test
 
@@ -74,7 +75,8 @@ npm run deploy
   The code comment records that bge-m3 scored expected passages 0.672 to 0.829
   and off-topic questions up to 0.481; the test embedder scored expected
   passages 0.281 to 0.737 and off-topic questions up to 0.074.
-- **CI status:** workflow file exists but is not committed, pushed or run yet.
+- **CI status:** green on GitHub Actions (run
+  https://github.com/mehdinathani/learn-mcp/actions/runs/52219454785).
 
 ### Words vs. meaning: product-code questions
 
@@ -199,10 +201,9 @@ unchanged.
     through `HYPERDRIVE_ENTERPRISE`; `get_company_settings` on the shared token
     returned its settings through `HYPERDRIVE`.
 - `npm run typecheck` passes; `npm test` passes 9 files and 65 tests (latest
-  final run under the work-checker: 50.94 s against a local
+  final run under the work-checker: 85.01 s against a local
   `pgvector/pgvector:pg16` Postgres; an earlier full run against remote Neon
-  passed in 393.54 s). Live Claude and ChatGPT client tests are still open
-  below.
+  passed in 393.54 s). Claude and ChatGPT screenshots are saved below.
 
 ## Free-route notes (Quratulain Zero-Cost AI Workflow)
 
@@ -213,13 +214,12 @@ unchanged.
   embed`, `npm run eval:retrieval`, `npm run eval:product-codes`). `npm test`
   and the CI workflow use the deterministic test embedder, so repeated runs
   spend none of the daily 10,000-neuron Workers AI allowance.
-- Done by hand / skipped: `.github/workflows/step-08-retrieval.yml` has not
-  run on GitHub Actions yet because changes are not committed or pushed yet
-  (learner does that in GitHub Desktop). For the final checker run, Docker
-  Desktop was started and a local `pgvector/pgvector:pg16` container was used
-  to apply the migrations, set the connector password and run the full test
-  suite; `step-check.md` records that run. Confirm the workflow is green in
-  GitHub Actions after the learner pushes.
+- Done by hand / skipped: `.github/workflows/step-08-retrieval.yml` is
+  committed, pushed and green on GitHub Actions (run `52219454785`, commit
+  `99db8e8`). For the final checker run, a local `pgvector/pgvector:pg16`
+  Postgres container was used for the migrations and the full test suite, with
+  the git-ignored local connection files pointed at it temporarily and restored
+  afterwards; `step-check.md` records that run.
 - Milestone 2 (class 7) also asks for a second AI's review and the project
   defence video. The learner skipped the video on the hackathon route; the
   second AI's review remains a learner task.
@@ -267,11 +267,9 @@ unchanged.
 - [x] Clean full test run: `npm test` passed 9 files and 65 tests (latest
   checker run 50.94 s against local pgvector Postgres; earlier remote Neon run
   393.54 s); `npm run typecheck` also passes.
-- [ ] **CI workflow:** commit `.github/workflows/step-08-retrieval.yml` (outside
-      the step folder), push to the fork, and confirm the workflow runs green
-      with the test embedder. Local validation ran migrations and the full test
-      suite against a `pgvector/pgvector:pg16` container; the GitHub Actions
-      workflow itself has not been run yet.
+- [x] **CI workflow:** `.github/workflows/step-08-retrieval.yml` is committed
+      and pushed to the fork; GitHub Actions run `52219454785` on commit
+      `99db8e8` finished green (`Step 08 retrieval eval`).
 - [x] **Deploy:** `learn-mcp-step-08` is deployed and the `/mcp` URL answers
       401 with resource metadata; shared and enterprise live tool calls were
       checked through both Hyperdrive bindings. See the deployment note above.
@@ -290,10 +288,12 @@ unchanged.
 - [ ] **Practice questions (skipped on hackathon route):** not answered; replace
       the note under `## Practice` with the answer line if answering later.
 - [x] **Reflection:** the three lines under `## Reflection` are written.
-- [ ] **Git:** review all files, commit and push to your fork in GitHub Desktop,
-      confirm the fork is synced with the bootcamp repo, and confirm no
-      `.dev.vars`, `.env.*` secrets, `node_modules/`, `.cloudflare/` or build
-      output is committed.
+- [x] **Git:** Step 08 files, `package-lock.json` and
+      `.github/workflows/step-08-retrieval.yml` are committed and pushed
+      (`10fb856`, merge `99db8e8`); no `.dev.vars`, `.env.*` secrets,
+      `node_modules/`, `.cloudflare/` or build output is tracked. Fork sync
+      with the bootcamp repo still needs a learner check in GitHub Desktop:
+      `panaversity/main` is 6 commits ahead as of 2026-12-28.
 - [ ] **Tag:** tag `step-08-done` in GitHub Desktop and push origin.
 - [ ] **Submit:** submit or update the bootcamp form with your fork URL, last
       step completed (Step 08) and live server URL.
