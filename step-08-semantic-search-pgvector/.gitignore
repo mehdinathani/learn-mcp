@@ -1,0 +1,3 @@
+# The root .gitignore ignores `.env.*` so real token files stay out of git.
+# Keep the placeholder example visible so the file can be committed.
+!.env.embed.example

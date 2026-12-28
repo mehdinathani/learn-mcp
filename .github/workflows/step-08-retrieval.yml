@@ -1,0 +1,61 @@
+name: Step 08 retrieval eval
+
+on:
+  push:
+    paths:
+      - "step-08-semantic-search-pgvector/**"
+      - ".github/workflows/step-08-retrieval.yml"
+  pull_request:
+    paths:
+      - "step-08-semantic-search-pgvector/**"
+      - ".github/workflows/step-08-retrieval.yml"
+  workflow_dispatch:
+
+jobs:
+  retrieval-eval:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: stockroom
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d stockroom"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      # A throwaway local Postgres with pgvector: no Neon account, no network
+      # model call, and no repository secrets are needed in CI.
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/stockroom
+      ENTERPRISE_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/stockroom
+    defaults:
+      run:
+        working-directory: step-08-semantic-search-pgvector
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: step-08-semantic-search-pgvector/package-lock.json
+
+      - run: npm ci
+
+      - name: Apply business migrations
+        run: node scripts/migrate.ts
+
+      - name: Embed sample policies with the test embedder
+        run: node scripts/embed.ts
+        env:
+          EMBEDDINGS_PROVIDER: test
+
+      - name: Run retrieval eval
+        run: npm run eval:retrieval
+        env:
+          EMBEDDINGS_PROVIDER: test
