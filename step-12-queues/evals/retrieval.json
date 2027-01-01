@@ -1,0 +1,82 @@
+﻿{
+  "version": 1,
+  "description": "Fixed retrieval question set for step 9. Six questions per company: five answerable from that company's policies and one off-topic question that must abstain. Keep both minimum rates at 1 so no question can be missed in CI.",
+  "minimums": {
+    "foundInTopThree": 1,
+    "correctAbstentions": 1
+  },
+  "questions": [
+    {
+      "id": "shared-standard-discount",
+      "company": "shared",
+      "question": "What standard discount can a salesperson offer without manager approval?",
+      "expected": { "document": "discounts", "line": 1 }
+    },
+    {
+      "id": "shared-return-unopened",
+      "company": "shared",
+      "question": "How long do customers have to send back unopened items for a refund?",
+      "expected": { "document": "returns", "line": 1 }
+    },
+    {
+      "id": "shared-damaged-report",
+      "company": "shared",
+      "question": "What photo proof is needed when a damaged item is reported?",
+      "expected": { "document": "returns", "line": 3 }
+    },
+    {
+      "id": "shared-refund-timing",
+      "company": "shared",
+      "question": "How long does a refund take after returned goods arrive?",
+      "expected": { "document": "returns", "line": 5 }
+    },
+    {
+      "id": "shared-late-invoice",
+      "company": "shared",
+      "question": "What penalty applies when an invoice is still unpaid after 30 days?",
+      "expected": { "document": "credit-terms", "line": 6 }
+    },
+    {
+      "id": "shared-off-topic",
+      "company": "shared",
+      "question": "How do I reset the coffee machine?",
+      "expected": "abstain"
+    },
+    {
+      "id": "enterprise-standard-discount",
+      "company": "enterprise",
+      "question": "What standard discount can a salesperson offer without approval?",
+      "expected": { "document": "discounts", "line": 1 }
+    },
+    {
+      "id": "enterprise-manager-discount",
+      "company": "enterprise",
+      "question": "Which discount needs a sales manager's approval before the order is confirmed?",
+      "expected": { "document": "discounts", "line": 2 }
+    },
+    {
+      "id": "enterprise-return-unopened",
+      "company": "enterprise",
+      "question": "How many days does a customer have to return unopened goods for a full refund?",
+      "expected": { "document": "returns", "line": 1 }
+    },
+    {
+      "id": "enterprise-damaged-report",
+      "company": "enterprise",
+      "question": "Within how many days must damaged goods be reported with a photo?",
+      "expected": { "document": "returns", "line": 3 }
+    },
+    {
+      "id": "enterprise-return-opened",
+      "company": "enterprise",
+      "question": "Can opened goods be returned, and within how many days?",
+      "expected": { "document": "returns", "line": 2 }
+    },
+    {
+      "id": "enterprise-off-topic",
+      "company": "enterprise",
+      "question": "Who won the cricket match yesterday?",
+      "expected": "abstain"
+    }
+  ]
+}
