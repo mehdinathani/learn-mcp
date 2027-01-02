@@ -1,11 +1,9 @@
 ﻿# Lesson progress
 
-- Step: Step 12: Background Work with Queues.
-- Completed: Steps 00-11. Step 11 committed as `bb38d7b`, tagged `step-11-done`, pushed.
-- Next: Step 12 finish checklist item 6 (authority at run time), commit, tag `step-12-done`, push, submit form https://forms.gle/u1m8F7UjDJxk3J9M6. Live at https://learn-mcp-step-12.mehdi-stockroom.workers.dev/mcp.
-- Bookmark: Prompt 7 done: deployed and tested in Claude (5 rows -> 2 done, 3 failed, import `f2829759-0ea7-4b91-9235-478f6f5ea93f`) and ChatGPT (5 rows -> 2 done, 3 failed, import `b02aa36e-2ff8-48c7-b0bf-f2568f7c74cc`). Screenshots renamed to `claude.png`, `claude-2.png`, `chatgpt.png`, `chatgpt-2.png`, `chatgpt-3.png`. Queues both backlog 0. NOTES.md drafted (4 hours at home). Final full `npm test` passed 12/12 files, 84/84 tests. Fork synced; checklist items 1-5 and 7-11 checked; temp secrets file removed.
-- Ideas to check again: producers send messages, consumer runs in queue() handler; at-least-once delivery means idempotent writes keyed by import ID + row number; DLQ stores messages that exhaust retries; tenant envelope carries orgId/userId/requestId and consumer re-checks membership/role; queue names include step number; one consumer per queue.
+- Step: Step 13: Durable Jobs with Cloudflare Workflows.
+- Completed: Steps 00-12. Step 12 committed as `0c10533`, tagged `step-12-done`, pushed, and submitted. Live at https://learn-mcp-step-12.mehdi-stockroom.workers.dev/mcp.
+- Last finished in Step 13: report Workflow `generate_sales_report` and tools `start_sales_report` / `get_report_status` / `approve_report` implemented; migration `0013_reports.sql` applied to both Neon databases; typecheck passes; all 13 test files pass; deployed at https://learn-mcp-step-13.mehdinathani2.workers.dev/mcp; verified in Claude and ChatGPT with screenshots saved; `NOTES.md` written.
+- Next: review the Step 13 submission checklist, then learner commits, tags `step-13-done`, pushes, and submits at https://forms.gle/u1m8F7UjDJxk3J9M6. Start Step 14 in a new session afterwards.
+- Local setup notes (read before running cloud commands): `LEARNER-NOTES.md`.
+- Ideas to check again: Workflows = one durable job with ordered saved steps; Queue = many independent pieces; step.do results saved so a finished step isn't rerun; at-least-once retries make steps idempotent; tenant envelope carries orgId/userId/requestId; authority re-checked before consequential actions.
 - Learner preference: always include the submission form link https://forms.gle/u1m8F7UjDJxk3J9M6 whenever submission is mentioned.
-
-
-

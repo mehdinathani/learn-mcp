@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "description": "Three product-code style questions used to decide whether search by words beside search by meaning earns its place. The sample catalog has no separate SKU column, so each query is an exact product name acting as the catalog identifier.",
+  "questions": [
+    {
+      "id": "a4-paper-ream",
+      "query": "A4 paper ream",
+      "expectedProduct": "A4 paper ream"
+    },
+    {
+      "id": "ink-cartridge-black",
+      "query": "Ink cartridge black",
+      "expectedProduct": "Ink cartridge black"
+    },
+    {
+      "id": "shipping-labels-roll",
+      "query": "Shipping labels roll",
+      "expectedProduct": "Shipping labels roll"
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+# The root .gitignore ignores `.env.*` so real token files stay out of git.
+# Keep the placeholder example visible so the file can be committed.
+!.env.embed.example
+
+# Hyperdrive request files hold a database password until they are deleted
+hyperdrive*.json
+
+# Built widget bundles: rebuilt before dev, test, typecheck and deploy
+widgets-dist/
